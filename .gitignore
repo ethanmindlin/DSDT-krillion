@@ -7,3 +7,9 @@ scores.db
 __pycache__/
 .pytest_cache/
 .venv/
+
+# Neon link and database password, written by `neon init`
+.env
+.env.*
+.neon
+node_modules/
