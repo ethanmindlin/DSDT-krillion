@@ -1,10 +1,14 @@
 """Questions, grading and score storage. Nothing here depends on Shiny."""
+import base64
+import binascii
 import csv
+import io
 import json
 import os
 import re
 import time
 import unicodedata
+import zlib
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -13,13 +17,33 @@ HERE = Path(__file__).parent
 SECONDS = 25
 
 
-def load_questions(folder=HERE):
-    """Reads questions.csv and answers.csv. Rows with no answer or no points are skipped."""
-    path = Path(folder) / "answers.csv"
-    if not path.exists():
-        raise FileNotFoundError(f"{path} is missing. It holds the answer key and is kept out of git; put your copy there.")
-    answers = {}
+def pack_answers(path):
+    """The answer key as one line of text, for the ANSWER_KEY setting on a host. Leaves out the status and source notes."""
+    out = io.StringIO()
+    w = csv.DictWriter(out, ["question", "answer", "points", "also_accept"], extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
     with open(path, encoding="utf-8-sig", newline="") as f:
+        w.writerows(csv.DictReader(f))
+    return base64.urlsafe_b64encode(zlib.compress(out.getvalue().encode(), 9)).decode()
+
+
+def open_answers(folder):
+    """answers.csv if it is there, otherwise the ANSWER_KEY setting."""
+    path, packed = Path(folder) / "answers.csv", re.sub(r"\s", "", os.environ.get("ANSWER_KEY", ""))
+    if path.exists():
+        return open(path, encoding="utf-8-sig", newline="")
+    if not packed:
+        raise FileNotFoundError(f"No answer key. Put answers.csv in {folder}, or set ANSWER_KEY. The key is kept out of git.")
+    try:
+        return io.StringIO(zlib.decompress(base64.urlsafe_b64decode(packed)).decode())
+    except (binascii.Error, zlib.error, ValueError):
+        raise ValueError("ANSWER_KEY is damaged. Copy the whole line again, from the first character to the last.") from None
+
+
+def load_questions(folder=HERE):
+    """Reads questions.csv and the answer key. Rows with no answer or no points are skipped."""
+    answers = {}
+    with open_answers(folder) as f:
         for row in csv.DictReader(f):
             name, points = row["answer"].strip(), row["points"].strip()
             if not name or not points:
@@ -106,3 +130,7 @@ class Scores:
         t = self.table
         with self.engine.connect() as c:
             return [{"name": n, "score": s, "slug": g} for n, s, g in c.execute(sa.select(t.c.name, t.c.score, t.c.slug).order_by(t.c.score.desc(), t.c.at))]
+
+
+if __name__ == "__main__":
+    print(pack_answers(HERE / "answers.csv"))

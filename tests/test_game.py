@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from game import Scores, grade, load_questions  # noqa: E402
+from game import Scores, grade, load_questions, pack_answers  # noqa: E402
 
 Q = {"answers": [
     {"n": "Alex Rivers", "p": 10, "alt": []}, {"n": "Alex Marsh-Lake", "p": 85, "alt": ["Lex Marsh-Lake"]},
@@ -32,10 +32,20 @@ def test_first_dive_counts(tmp_path):
     assert [(r["name"], r["score"]) for r in s.all()] == [("Al", 500), ("Jo Pond", 300), ("Lex", 100)]
 
 
-def test_load_questions(tmp_path):
+def test_load_questions(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANSWER_KEY", raising=False)
     with pytest.raises(FileNotFoundError, match="answer key"):
         load_questions(tmp_path)
     (tmp_path / "questions.csv").write_text("question,prompt,note\na,Name A,\nb,Name B,\n")
     (tmp_path / "answers.csv").write_text("question,answer,points,also_accept\na,Jo Pond,60,Joey; J\na,No Points,,\n")
     qs = load_questions(tmp_path)
     assert [q["id"] for q in qs] == ["a"] and qs[0]["answers"] == [{"n": "Jo Pond", "p": 60, "alt": ["Joey", "J"]}]
+
+    # the same key pasted as a setting, with a line break picked up on the way
+    packed = pack_answers(tmp_path / "answers.csv")
+    (tmp_path / "answers.csv").unlink()
+    monkeypatch.setenv("ANSWER_KEY", packed[:20] + "\n" + packed[20:] + " ")
+    assert load_questions(tmp_path) == qs
+    monkeypatch.setenv("ANSWER_KEY", packed[:-9])
+    with pytest.raises(ValueError, match="damaged"):
+        load_questions(tmp_path)
