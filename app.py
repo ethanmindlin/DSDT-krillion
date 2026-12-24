@@ -1,0 +1,119 @@
+"""Duke Krillion: a Shiny for Python trivia game with a live leaderboard."""
+import re
+import time
+from pathlib import Path
+
+from shiny import App, reactive, ui
+
+from game import SECONDS, Scores, grade, load_questions, norm
+
+HERE = Path(__file__).parent
+GRACE = 2  # seconds allowed for the last guess to travel
+RANKS = [(64, "One in a krillion"), (50, "Deep cut"), (35, "Rare"), (20, "Schooler"), (0, "Plankton")]  # average points per question
+
+questions = load_questions()
+scores = Scores()
+
+# Shared by every session: setting it pushes the new board to everyone who has the page open.
+board = reactive.value(scores.all())
+
+
+@reactive.poll(scores.all, 10, session=None)
+def stored_board():
+    """Catches changes made outside this process, such as a row deleted in the database."""
+    return scores.all()
+
+
+@reactive.effect
+def _sync_board():
+    board.set(stored_board())
+
+
+app_ui = ui.TagList(
+    ui.head_content(
+        ui.tags.title("Duke Krillion"),
+        ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
+        ui.tags.link(rel="stylesheet", href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"),
+        ui.tags.link(rel="stylesheet", href="krillion.css"),
+    ),
+    ui.HTML((HERE / "page.html").read_text(encoding="utf-8")),
+    ui.tags.script(src="krillion.js"),
+)
+
+
+def server(input, output, session):
+    # This player's dive. The browser only ever sees the current question, never the answer key.
+    dive = {"name": "", "i": 0, "picks": [], "open": False, "ends": 0.0}
+
+    async def tell(kind, **data):
+        await session.send_custom_message("krillion", {"kind": kind, **data})
+
+    def total():
+        return sum(p["p"] for p in dive["picks"])
+
+    async def ask():
+        q = questions[dive["i"]]
+        dive.update(open=True, ends=time.time() + SECONDS)
+        await tell("ask", i=dive["i"], of=len(questions), q=q["q"], note=q["note"], seconds=SECONDS, score=total())
+
+    async def close(raw, hit, why=""):
+        dive["open"] = False
+        dive["picks"].append({"raw": raw, "n": hit["n"] if hit else "", "p": hit["p"] if hit else 0})
+        await tell("reveal", raw=raw, why=why, score=total(), last=dive["i"] + 1 == len(questions), **{k: dive["picks"][-1][k] for k in ("n", "p")})
+
+    @reactive.effect
+    async def _push_board():
+        await tell("board", rows=board.get())
+
+    @reactive.effect
+    @reactive.event(input.start)
+    async def _start():
+        name = re.sub(r"\s+", " ", str(input.start())).strip()[:24]
+        if norm(name):
+            dive.update(name=name, i=0, picks=[])
+            await ask()
+
+    @reactive.effect
+    @reactive.event(input.guess)
+    async def _guess():
+        guess = input.guess()
+        if not dive["open"] or guess["i"] != dive["i"]:
+            return
+        raw = str(guess["text"]).strip()[:60]
+        hit = grade(questions[dive["i"]], raw) if time.time() <= dive["ends"] + GRACE else None
+        if hit:
+            await close(raw, hit)
+        elif guess["final"] or time.time() > dive["ends"] + GRACE:
+            await close(raw, None, "time")
+        else:
+            await tell("miss", raw=raw)
+
+    @reactive.effect
+    @reactive.event(input.skip)
+    async def _skip():
+        if dive["open"] and input.skip() == dive["i"]:
+            await close("", None, "pass")
+
+    @reactive.effect
+    @reactive.event(input.next)
+    async def _next():
+        if dive["open"] or input.next() != dive["i"] or len(dive["picks"]) != dive["i"] + 1:
+            return
+        dive["i"] += 1
+        if dive["i"] < len(questions):
+            await ask()
+            return
+        score, n = total(), len(questions)
+        counted = scores.add(dive["name"], score, dive["picks"])
+        review = []
+        for i, (q, p) in enumerate(zip(questions, dive["picks"])):
+            top = max(a["p"] for a in q["answers"])
+            best = [a["n"] for a in q["answers"] if a["p"] == top]
+            review.append({"q": q["q"], **p, "top": top, "best": best[(score + i) % len(best)]})
+        rank = next(label for floor, label in RANKS if score / n >= floor)
+        await tell("end", name=dive["name"], me=norm(dive["name"]), score=score, max=n * 100, rank=rank, counted=counted, review=review)
+        if counted:
+            board.set(scores.all())
+
+
+app = App(app_ui, server, static_assets=HERE / "www")

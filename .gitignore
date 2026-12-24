@@ -1,0 +1,9 @@
+# The answer key names teammates and their majors. Keep it out of this public repo.
+answers.csv
+
+# Local scores
+scores.db
+
+__pycache__/
+.pytest_cache/
+.venv/

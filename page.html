@@ -1,0 +1,55 @@
+<canvas id="sea" aria-hidden="true"></canvas>
+
+<main id="title" class="screen">
+  <header>
+    <h1>Duke Krillion</h1>
+    <p>Ten questions on Duke swim and dive, 2024 to now. The rarer your answer, the deeper your krill dives.</p>
+  </header>
+  <div class="stage"></div>
+  <div class="stack">
+    <form id="start" class="card">
+      <label for="player">Your name</label>
+      <input id="player" maxlength="24" autocomplete="off" placeholder="First and last">
+      <p class="err" id="nameErr" role="alert"></p>
+      <div class="row" style="margin-top:4px"><button id="go">Dive in</button></div>
+      <ul class="rules">
+        <li><b>25 seconds</b> a question. Keep guessing until you hit one.</li>
+        <li>Your <b>first right answer</b> locks in.</li>
+        <li>Common answers score <b>10</b>. One in a krillion scores <b>100</b>.</li>
+        <li>Run out of time or pass and you score <b>0</b>.</li>
+        <li>Your <b>first dive</b> goes on the leaderboard.</li>
+      </ul>
+    </form>
+    <section class="card board"><h2>Leaderboard</h2><ol class="scores" tabindex="0" aria-label="Leaderboard"></ol></section>
+  </div>
+  <footer>Unofficial, made for the team. Not affiliated with Krillion or Duke Athletics.</footer>
+</main>
+
+<main id="play" class="screen">
+  <div id="hud"><span class="big" id="num"></span><span class="big" id="depth"></span><button class="quiet small" id="mute" type="button"></button></div>
+  <section class="card" id="qcard">
+    <div id="rope" aria-hidden="true"></div>
+    <h2 id="ask"></h2><p id="note"></p>
+    <form id="entry">
+      <label for="answer">Your guess</label>
+      <input id="answer" maxlength="60" autocomplete="off" autocapitalize="words" spellcheck="false">
+      <p id="miss" role="status"></p>
+      <div class="row"><button id="lock">Guess</button><button class="quiet" id="pass" type="button">Pass</button></div>
+    </form>
+    <div id="reveal" aria-live="polite">
+      <div class="stamp" id="stamp"></div><p id="said"></p><p id="why"></p>
+      <div class="row"><button id="next" type="button">Next question</button></div>
+    </div>
+  </section>
+  <div class="stage"></div>
+</main>
+
+<main id="end" class="screen">
+  <header><div><p id="who"></p><p class="big depth" id="final"></p><p id="rank"></p><div id="strip" aria-hidden="true"></div></div><div class="stage"></div></header>
+  <section class="card board"><h2>Leaderboard</h2><ol class="scores" tabindex="0" aria-label="Leaderboard"></ol>
+    <p class="where" id="posted" role="status"></p>
+    <div class="row"><button id="copy" type="button">Copy result</button><button id="again" class="quiet" type="button">New diver</button></div></section>
+  <section class="card review"><h2>Your answers</h2><ol id="review"></ol></section>
+</main>
+
+<div id="lost" class="card" role="alert" hidden><p>You lost the connection, so this dive ended.</p><div class="row"><button id="reload" type="button">Start over</button></div></div>
