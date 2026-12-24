@@ -27,17 +27,21 @@ def pack_answers(path):
     return base64.urlsafe_b64encode(zlib.compress(out.getvalue().encode(), 9)).decode()
 
 
+class SetupError(Exception):
+    """Something the person who runs the game has to fix. The message is shown on the page, so it never holds a password."""
+
+
 def open_answers(folder):
     """answers.csv if it is there, otherwise the ANSWER_KEY setting."""
-    path, packed = Path(folder) / "answers.csv", re.sub(r"\s", "", os.environ.get("ANSWER_KEY", ""))
+    path, packed = Path(folder) / "answers.csv", re.sub(r"^\W*ANSWER_KEY\W*|[^\w=-]", "", os.environ.get("ANSWER_KEY", ""))
     if path.exists():
         return open(path, encoding="utf-8-sig", newline="")
     if not packed:
-        raise FileNotFoundError(f"No answer key. Put answers.csv in {folder}, or set ANSWER_KEY. The key is kept out of git.")
+        raise SetupError("The answer key is missing. Add a variable named ANSWER_KEY, or put answers.csv next to app.py.")
     try:
         return io.StringIO(zlib.decompress(base64.urlsafe_b64decode(packed)).decode())
     except (binascii.Error, zlib.error, ValueError):
-        raise ValueError("ANSWER_KEY is damaged. Copy the whole line again, from the first character to the last.") from None
+        raise SetupError("ANSWER_KEY is incomplete. Copy the whole line again, from the first character to the last.") from None
 
 
 def load_questions(folder=HERE):
@@ -98,12 +102,31 @@ def grade(question, raw):
 
 
 # ---- scores ----
+def clean_url(text):
+    """The connection string on its own, even if it was pasted with quotes or as a whole psql command."""
+    found = re.search(r"(postgres(?:ql)?(?:\+\w+)?|sqlite)://[^\s'\"]+", text)
+    if not found:
+        raise SetupError("DATABASE_URL should be the Neon text that starts with postgresql://")
+    if "****" in found[0]:
+        raise SetupError("DATABASE_URL has a hidden password. In Neon, show the password first, then copy the text again.")
+    return re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", found[0])
+
+
+def explain(error):
+    """A database error in plain words. The full error can name the server, so only the log gets that."""
+    text = str(error).lower()
+    if "password" in text or "authentication" in text:
+        return "The database didn't accept the password in DATABASE_URL. Copy the text from Neon again."
+    if "unable to open database file" in text or "readonly" in text:
+        return "DATABASE_URL is missing. Add a variable with that name and paste in the Neon text that starts with postgresql://"
+    return "The database in DATABASE_URL isn't answering. Check that you copied all of the Neon text, then reload this page."
+
+
 class Scores:
     """One row per diver, first dive only. SQLite by default; set DATABASE_URL to keep scores in Postgres."""
 
     def __init__(self, url=None):
-        url = url or os.environ.get("DATABASE_URL") or f"sqlite:///{HERE / 'scores.db'}"
-        url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+        url = clean_url(url or os.environ.get("DATABASE_URL") or f"sqlite:///{HERE / 'scores.db'}")
         # Hosted Postgres often sits behind a connection pooler, which can break psycopg's automatic prepared statements.
         args = {"prepare_threshold": None, "connect_timeout": 10} if url.startswith("postgresql") else {}
         self.engine = sa.create_engine(url, pool_pre_ping=True, connect_args=args)

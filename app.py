@@ -7,17 +7,38 @@ from pathlib import Path
 from shiny import App, reactive, ui
 from sqlalchemy.exc import SQLAlchemyError
 
-from game import SECONDS, Scores, grade, load_questions, norm
+from game import SECONDS, Scores, SetupError, explain, grade, load_questions, norm
 
 HERE = Path(__file__).parent
 GRACE = 2  # seconds allowed for the last guess to travel
 RANKS = [(64, "One in a krillion"), (50, "Deep cut"), (35, "Rare"), (20, "Schooler"), (0, "Plankton")]  # average points per question
 
-questions = load_questions()
-scores = Scores()
+questions, scores = [], None
 
 # Shared by every session: setting it pushes the new board to everyone who has the page open.
-board = reactive.value(scores.all())
+board = reactive.value([])
+
+
+def setup():
+    """Loads the answer key and connects the scores. Returns what is wrong in plain words, or None once the game is ready."""
+    global questions, scores
+    if scores:
+        return None
+    try:
+        questions = load_questions()
+        if not questions:
+            return "The answer key has no answers that match questions.csv."
+        ready = Scores()
+        board.set(ready.all())
+        scores = ready
+        return None
+    except SetupError as e:
+        problem = str(e)
+    except SQLAlchemyError as e:
+        print("Database error:", e, flush=True)
+        problem = explain(e)
+    print("Setup problem:", problem, flush=True)
+    return problem
 
 
 # Database calls run in worker threads, so a slow or sleeping database never freezes anyone's game.
@@ -63,7 +84,7 @@ async def save(name, score, picks, tell):
     await refresh()
 
 
-app_ui = ui.TagList(
+game_page = ui.TagList(
     ui.head_content(
         ui.tags.title("Duke Krillion"),
         ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
@@ -75,7 +96,21 @@ app_ui = ui.TagList(
 )
 
 
+def app_ui(request):
+    problem = setup()  # tried again on every visit until it works
+    if not problem:
+        return game_page
+    return ui.page_fluid(
+        ui.tags.title("Duke Krillion"), ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
+        ui.tags.link(rel="stylesheet", href="krillion.css"),
+        ui.div(ui.h2("Almost ready"), ui.p(problem, style="margin-top:14px"), class_="card", style="max-width:560px;margin:15vh auto"),
+    )
+
+
 def server(input, output, session):
+    if not scores:
+        return
+
     # This player's dive. The browser only ever sees the current question, never the answer key.
     dive = {"name": "", "i": 0, "picks": [], "open": False, "ends": 0.0}
 

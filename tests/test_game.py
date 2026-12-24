@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from game import Scores, grade, load_questions, pack_answers  # noqa: E402
+from game import Scores, SetupError, clean_url, grade, load_questions, pack_answers  # noqa: E402
 
 Q = {"answers": [
     {"n": "Alex Rivers", "p": 10, "alt": []}, {"n": "Alex Marsh-Lake", "p": 85, "alt": ["Lex Marsh-Lake"]},
@@ -34,7 +34,7 @@ def test_first_dive_counts(tmp_path):
 
 def test_load_questions(tmp_path, monkeypatch):
     monkeypatch.delenv("ANSWER_KEY", raising=False)
-    with pytest.raises(FileNotFoundError, match="answer key"):
+    with pytest.raises(SetupError, match="answer key"):
         load_questions(tmp_path)
     (tmp_path / "questions.csv").write_text("question,prompt,note\na,Name A,\nb,Name B,\n")
     (tmp_path / "answers.csv").write_text("question,answer,points,also_accept\na,Jo Pond,60,Joey; J\na,No Points,,\n")
@@ -44,8 +44,18 @@ def test_load_questions(tmp_path, monkeypatch):
     # the same key pasted as a setting, with a line break picked up on the way
     packed = pack_answers(tmp_path / "answers.csv")
     (tmp_path / "answers.csv").unlink()
-    monkeypatch.setenv("ANSWER_KEY", packed[:20] + "\n" + packed[20:] + " ")
+    monkeypatch.setenv("ANSWER_KEY", "ANSWER_KEY=\"" + packed[:20] + "\n" + packed[20:] + "\" ")
     assert load_questions(tmp_path) == qs
     monkeypatch.setenv("ANSWER_KEY", packed[:-9])
-    with pytest.raises(ValueError, match="damaged"):
+    with pytest.raises(SetupError, match="incomplete"):
         load_questions(tmp_path)
+
+
+def test_pasted_connection_strings():
+    want = "postgresql+psycopg://u:p@h/db?sslmode=require"
+    for text in ("postgresql://u:p@h/db?sslmode=require", " psql 'postgresql://u:p@h/db?sslmode=require'\n", 'DATABASE_URL="postgres://u:p@h/db?sslmode=require"'):
+        assert clean_url(text) == want
+    with pytest.raises(SetupError, match="hidden password"):
+        clean_url("postgresql://u:********@h/db")
+    with pytest.raises(SetupError, match="starts with"):
+        clean_url("wispy")
