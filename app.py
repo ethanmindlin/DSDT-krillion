@@ -84,13 +84,14 @@ async def save(name, score, picks, tell):
     await refresh()
 
 
+head = ui.head_content(
+    ui.tags.title("Duke Krillion"),
+    ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
+    ui.tags.link(rel="stylesheet", href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"),
+    ui.tags.link(rel="stylesheet", href="krillion.css"),
+)
 game_page = ui.TagList(
-    ui.head_content(
-        ui.tags.title("Duke Krillion"),
-        ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
-        ui.tags.link(rel="stylesheet", href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"),
-        ui.tags.link(rel="stylesheet", href="krillion.css"),
-    ),
+    head,
     ui.HTML((HERE / "page.html").read_text(encoding="utf-8")),
     ui.tags.script(src="krillion.js"),
 )
@@ -100,11 +101,9 @@ def app_ui(request):
     problem = setup()  # tried again on every visit until it works
     if not problem:
         return game_page
-    return ui.page_fluid(
-        ui.tags.title("Duke Krillion"), ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
-        ui.tags.link(rel="stylesheet", href="krillion.css"),
-        ui.div(ui.h2("Almost ready"), ui.p(problem, style="margin-top:14px"), class_="card", style="max-width:560px;margin:15vh auto"),
-    )
+    return ui.TagList(head, ui.div(
+        ui.h2("Almost ready"), ui.p(problem, style="margin-top:14px"), class_="card", style="max-width:560px;margin:15vh auto",
+    ))
 
 
 def server(input, output, session):
