@@ -29,6 +29,7 @@ function show(){
 const on={
   board(m){rows=m.rows;show()},
   ask(m){
+    deep=m.of*1000;
     if(!m.i){G.picks=[];go('play');sea.dive(0,1);beep([[330,0,.08],[262,.08,.08],[196,.16,.2]])}
     Object.assign(G,{i:m.i,open:true,ends:Date.now()+m.seconds*1000,tried:[],score:m.score});
     $('qcard').classList.remove('done');$('num').textContent=`Question ${m.i+1}/${m.of}`;$('depth').textContent=metres(m.score);
@@ -60,9 +61,11 @@ const on={
     $('review').replaceChildren(...m.review.map(k=>{const li=document.createElement('li'),add=(tag,txt,c)=>{const e=document.createElement(tag);e.textContent=txt;if(c)e.className=c;li.append(e)};
       li.style.setProperty('--t',tier(k.p)[2]);add('span',k.p,'pt');add('q',k.q);add('span',k.n||'No answer');
       if(k.p<k.top)add('small',`Worth ${k.top}: ${k.best}`);return li}));
-    $('posted').textContent=m.counted?'':`${m.name} already has a dive on the board, so this one was practice.`;$('posted').hidden=m.counted;
+    on.saving({});
     go('end');show();
-  }};
+  },
+  saving(m){$('posted').hidden=false;$('posted').textContent=m.late?"The leaderboard isn't answering. Your score will post as soon as it's back.":'Saving your score…'},
+  saved(m){$('posted').hidden=m.counted;$('posted').textContent=m.counted?'':`${m.name} already has a dive on the board, so this one was practice.`}};
 function wrong(){const a=$('answer');a.value='';a.classList.remove('no');void a.offsetWidth;a.classList.add('no');a.focus({preventScroll:true});beep([[196,0,.1]])}
 function guess(final){
   if(!G.open)return;const text=$('answer').value.trim();
@@ -117,8 +120,9 @@ const ART={
 const art={};for(const k in ART)art[k]=[bake(ART[k]),bake(ART[k],true)];
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const STOPS=[[0,'#6fdcf0'],[250,'#35b2e2'],[1100,'#0f7fcb'],[2400,'#00539b'],[4600,'#012169'],[7200,'#060f45'],[10000,'#040725']].map(([d,c])=>[d,hex(c)]);
-const FLOOR=10000/M+34, rnd=n=>{const x=Math.sin(n*127.1+3.7)*43758.5453;return x-Math.floor(x)};
-const strip=(()=>{const h=FLOOR+400,c=document.createElement('canvas');c.width=8;c.height=h;const x=c.getContext('2d'),im=x.createImageData(8,h),B=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]],N=26;
+let deep=11000; // metres to the sea floor: 1,000 a question
+const floorY=()=>deep/M+34, rnd=n=>{const x=Math.sin(n*127.1+3.7)*43758.5453;return x-Math.floor(x)};
+const strip=(()=>{const h=floorY()+400,c=document.createElement('canvas');c.width=8;c.height=h;const x=c.getContext('2d'),im=x.createImageData(8,h),B=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]],N=26;
   const at=d=>{let i=0;while(i<STOPS.length-2&&d>STOPS[i+1][0])i++;const[a,p]=STOPS[i],[b,q]=STOPS[i+1],k=Math.min(1,Math.max(0,(d-a)/(b-a)));return p.map((v,j)=>v+(q[j]-v)*k)};
   for(let y=0;y<h;y++)for(let i=0;i<8;i++){const u=Math.pow(Math.min(1,y*M/10000),.55)*N+(B[y%4][i%4]/16-.5)*.9,d=Math.pow(Math.max(0,Math.round(u))/N,1/.55)*10000,q=at(d),o=(y*8+i)*4;im.data.set([q[0],q[1],q[2],255],o)}
   x.putImageData(im,0,0);return c})();
@@ -162,15 +166,15 @@ function frame(ms){
     for(let x=0,k=0;x<W;x+=6,k++){const y=water+3+Math.round(Math.sin(x*.05+t*1.5)*1.5);R(x,y,5,4,k%8<4?'#1f6fe0':'#ffffff');R(x,y+3,5,1,k%8<4?'#0b3f9a':'#b8c7d6')}
     cx.drawImage(art.duck[0],Math.floor((t*5)%(W+30))-15,water-4+Math.round(Math.sin(t*2)))}
   /* rock walls */
-  for(let y=-(((top%4)+4)%4);y<H;y+=4){const g=Math.floor((top+y+2)/4);if(g<70||g*4>FLOOR+20)continue;const grow=Math.min(1,(g-70)/60),a=Math.floor((8+rnd(Math.floor(g/3))*12+rnd(g)*5)*grow),b=Math.floor((8+rnd(Math.floor(g/3)+500)*12+rnd(g+500)*5)*grow),c=g*4*M>5200?'#02041a':'#021a52',e=g*4*M>5200?'#0a1240':'#053078';
+  for(let y=-(((top%4)+4)%4);y<H;y+=4){const g=Math.floor((top+y+2)/4);if(g<70||g*4>floorY()+20)continue;const grow=Math.min(1,(g-70)/60),a=Math.floor((8+rnd(Math.floor(g/3))*12+rnd(g)*5)*grow),b=Math.floor((8+rnd(Math.floor(g/3)+500)*12+rnd(g+500)*5)*grow),c=g*4*M>5200?'#02041a':'#021a52',e=g*4*M>5200?'#0a1240':'#053078';
     R(0,y,a,4,c);R(a-2,y,2,4,e);R(W-b,y,b,4,c);R(W-b,y,2,4,e)}
   /* depth marks */
-  cx.font='8px "Press Start 2P",monospace';cx.textAlign='right';for(let d=1000;d<=10000;d+=1000){const y=d/M+10-top;if(y>-10&&y<H+10){R(W-30,y,30,1,'rgba(255,255,255,.55)');cx.fillStyle='rgba(255,255,255,.75)';cx.fillText(d.toLocaleString('en-US')+' m',W-4,y-3)}}
+  cx.font='8px "Press Start 2P",monospace';cx.textAlign='right';for(let d=1000;d<=deep;d+=1000){const y=d/M+10-top;if(y>-10&&y<H+10){R(W-30,y,30,1,'rgba(255,255,255,.55)');cx.fillStyle='rgba(255,255,255,.75)';cx.fillText(d.toLocaleString('en-US')+' m',W-4,y-3)}}
   for(const f of life){const y=f.y+10-top;if(y<-14||y>H+4||y<water+12)continue;const im=art[f.k][f.v<0^(f.k==='blue')?1:0],span=W+im.width*2,x=((f.x*span+f.v*t)%span+span)%span-im.width;cx.drawImage(im,Math.floor(x),Math.floor(y+Math.sin(t+f.x*9)*2))}
   /* drifting specks */
   for(let i=0;i<46;i++){const y=((rnd(i)*H*3-top*(.6+rnd(i+9)*.6)-t*2)%H+H)%H;if(y>water+8)R(rnd(i+60)*W+Math.sin(t*.5+i)*3,y,1,1,sea.d>5000&&i%5===0?'#7dffb2':'rgba(255,255,255,.45)')}
   /* sea floor */
-  const fl=FLOOR-top;if(fl<H){R(0,fl,W,H-fl+1,'#a98f57');R(0,fl,W,3,'#d9c58c');for(let i=0;i<40;i++)R(rnd(i)*W,fl+5+rnd(i+3)*20,3,1,'#7d6838');cx.drawImage(art.cup[0],Math.max(4,spot.x-46),fl-9)}
+  const fl=floorY()-top;if(fl<H){R(0,fl,W,H-fl+1,'#a98f57');R(0,fl,W,3,'#d9c58c');for(let i=0;i<40;i++)R(rnd(i)*W,fl+5+rnd(i+3)*20,3,1,'#7d6838');cx.drawImage(art.cup[0],Math.max(4,spot.x-46),fl-9)}
   /* krill */
   const fast=Math.min(1,Math.abs(gap)/300),im=krill[Math.floor(t*(4+fast*10))%2],kx=spot.x,bob=sea.d<0?0:Math.sin(t*2.4)*2;
   if(sea.d>=0&&!calm.matches&&(fast>.05?Math.random()<.7:Math.random()<.03))bub.push({x:kx+Math.random()*16-8,y:wy,r:Math.random()<.3?2:1});

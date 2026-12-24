@@ -1,10 +1,11 @@
 question,prompt,note
 coach,Name a coach or administrator from the last 3 seasons,"2024-25, 2025-26 or 2026-27"
 diver,Name a diver from the last 3 seasons,"2024-25, 2025-26 or 2026-27"
-econ,Name an Economics major on the team from the last 3 seasons,"Major, not minor. 2024-25, 2025-26 or 2026-27"
+econ,Name a declared Economics major on the team from the last 3 seasons,"Major, not minor. 2024-25, 2025-26 or 2026-27"
 ncaa,"Name a swimmer or diver who went to NCAAs in 2024, 2025 or 2026",The women's or men's championship meet
 freshman,Name a freshman on this year's team,2026-27 roster
 distance,Name a swimmer in the distance group from the last 3 seasons,"2024-25, 2025-26 or 2026-27"
+nynj,Name a swimmer from New Jersey or New York,"By roster hometown. 2024-25, 2025-26 or 2026-27"
 engineer,Name an engineer on the team from the last 3 seasons,"Any engineering degree. 2024-25, 2025-26 or 2026-27"
 international,Name a swimmer or diver from outside the US in the last 3 seasons,"By roster hometown. 2024-25, 2025-26 or 2026-27"
 fifth,Name a 5th year from the last 3 seasons,"Listed as a graduate student in 2024-25, 2025-26 or 2026-27"

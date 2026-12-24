@@ -10,7 +10,6 @@ from pathlib import Path
 import sqlalchemy as sa
 
 HERE = Path(__file__).parent
-SIZE = 10
 SECONDS = 25
 
 
@@ -29,7 +28,7 @@ def load_questions(folder=HERE):
             answers.setdefault(row["question"].strip(), []).append({"n": name, "p": max(0, min(100, int(float(points)))), "alt": alt})
     with open(Path(folder) / "questions.csv", encoding="utf-8-sig", newline="") as f:
         rows = [r for r in csv.DictReader(f) if r["question"].strip() in answers]
-    return [{"id": r["question"].strip(), "q": r["prompt"], "note": r["note"], "answers": answers[r["question"].strip()]} for r in rows][:SIZE]
+    return [{"id": r["question"].strip(), "q": r["prompt"], "note": r["note"], "answers": answers[r["question"].strip()]} for r in rows]
 
 
 # ---- grading ----
@@ -81,7 +80,9 @@ class Scores:
     def __init__(self, url=None):
         url = url or os.environ.get("DATABASE_URL") or f"sqlite:///{HERE / 'scores.db'}"
         url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
-        self.engine = sa.create_engine(url, pool_pre_ping=True)
+        # Hosted Postgres often sits behind a connection pooler, which can break psycopg's automatic prepared statements.
+        args = {"prepare_threshold": None, "connect_timeout": 10} if url.startswith("postgresql") else {}
+        self.engine = sa.create_engine(url, pool_pre_ping=True, connect_args=args)
         meta = sa.MetaData()
         self.table = sa.Table(
             "krillion_scores", meta,
@@ -90,14 +91,16 @@ class Scores:
         )
         meta.create_all(self.engine)
 
-    def add(self, name, score, picks):
-        """True if this dive counted, False if the name already has one."""
+    def add(self, name, score, picks, at=None):
+        """True if this dive counted, False if the name already has one. Safe to retry with the same `at`."""
+        at, slug = at or time.time(), norm(name)
         try:
             with self.engine.begin() as c:
-                c.execute(self.table.insert().values(slug=norm(name), name=name, score=score, at=time.time(), picks=json.dumps(picks)))
+                c.execute(self.table.insert().values(slug=slug, name=name, score=score, at=at, picks=json.dumps(picks)))
             return True
         except sa.exc.IntegrityError:
-            return False
+            with self.engine.connect() as c:
+                return c.scalar(sa.select(self.table.c.at).where(self.table.c.slug == slug)) == at
 
     def all(self):
         t = self.table

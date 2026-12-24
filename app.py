@@ -1,9 +1,11 @@
 """Duke Krillion: a Shiny for Python trivia game with a live leaderboard."""
+import asyncio
 import re
 import time
 from pathlib import Path
 
 from shiny import App, reactive, ui
+from sqlalchemy.exc import SQLAlchemyError
 
 from game import SECONDS, Scores, grade, load_questions, norm
 
@@ -18,15 +20,47 @@ scores = Scores()
 board = reactive.value(scores.all())
 
 
-@reactive.poll(scores.all, 10, session=None)
-def stored_board():
-    """Catches changes made outside this process, such as a row deleted in the database."""
-    return scores.all()
+# Database calls run in worker threads, so a slow or sleeping database never freezes anyone's game.
+viewers, tasks, watching = set(), set(), set()
 
 
-@reactive.effect
-def _sync_board():
-    board.set(stored_board())
+def background(job):
+    task = asyncio.create_task(job)
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+async def refresh():
+    try:
+        board.set(await asyncio.to_thread(scores.all))
+    except SQLAlchemyError as e:
+        print("Leaderboard not refreshed:", type(e).__name__, flush=True)
+
+
+async def watch_board():
+    """Catches changes made outside this process, such as a deleted row. Stops when nobody is here, so the database can sleep."""
+    try:
+        while viewers:
+            await refresh()
+            await asyncio.sleep(10)
+    finally:
+        watching.clear()
+
+
+async def save(name, score, picks, tell):
+    """Keeps trying until the score is stored, even if the player leaves."""
+    at, wait = time.time(), 5
+    while True:
+        try:
+            counted = await asyncio.to_thread(scores.add, name, score, picks, at)
+            break
+        except SQLAlchemyError as e:
+            print("Score not saved yet, trying again:", type(e).__name__, flush=True)
+            await tell("saving", late=True)
+            await asyncio.sleep(wait)
+            wait = min(wait * 2, 60)
+    await tell("saved", name=name, counted=counted)
+    await refresh()
 
 
 app_ui = ui.TagList(
@@ -44,6 +78,14 @@ app_ui = ui.TagList(
 def server(input, output, session):
     # This player's dive. The browser only ever sees the current question, never the answer key.
     dive = {"name": "", "i": 0, "picks": [], "open": False, "ends": 0.0}
+
+    @reactive.effect
+    def _arrive():
+        viewers.add(session.id)
+        session.on_ended(lambda: viewers.discard(session.id))
+        if not watching:
+            watching.add(True)
+            background(watch_board())
 
     async def tell(kind, **data):
         await session.send_custom_message("krillion", {"kind": kind, **data})
@@ -104,16 +146,14 @@ def server(input, output, session):
             await ask()
             return
         score, n = total(), len(questions)
-        counted = scores.add(dive["name"], score, dive["picks"])
         review = []
         for i, (q, p) in enumerate(zip(questions, dive["picks"])):
             top = max(a["p"] for a in q["answers"])
             best = [a["n"] for a in q["answers"] if a["p"] == top]
             review.append({"q": q["q"], **p, "top": top, "best": best[(score + i) % len(best)]})
         rank = next(label for floor, label in RANKS if score / n >= floor)
-        await tell("end", name=dive["name"], me=norm(dive["name"]), score=score, max=n * 100, rank=rank, counted=counted, review=review)
-        if counted:
-            board.set(scores.all())
+        await tell("end", name=dive["name"], me=norm(dive["name"]), score=score, max=n * 100, rank=rank, review=review)
+        background(save(dive["name"], score, dive["picks"], tell))
 
 
 app = App(app_ui, server, static_assets=HERE / "www")

@@ -27,7 +27,9 @@ def test_first_dive_counts(tmp_path):
     s = Scores(f"sqlite:///{tmp_path / 's.db'}")
     assert s.add("Jo Pond", 300, []) and s.add("Al", 500, [])
     assert not s.add("jo  pond", 900, [])
-    assert [(r["name"], r["score"]) for r in s.all()] == [("Al", 500), ("Jo Pond", 300)]
+    assert s.add("Lex", 100, [], at=5.0) and s.add("Lex", 100, [], at=5.0)  # a retried save still counts
+    assert not s.add("lex", 900, [], at=6.0)
+    assert [(r["name"], r["score"]) for r in s.all()] == [("Al", 500), ("Jo Pond", 300), ("Lex", 100)]
 
 
 def test_load_questions(tmp_path):
